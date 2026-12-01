@@ -1,146 +1,235 @@
-// ==========================================
-// SGG - Lógica de Movimientos, API Externa y Chart.js
-// ==========================================
+/* =========================================
+   MÓDULO DE GESTIÓN DE GASTOS (CRUD & LÓGICA)
+========================================= */
 
-async function guardarGastoSQL(event) {
-    event.preventDefault();
-    await inicializarBaseDeDatos();
+let usuarioSesionActiva = null;
+let idGastoAEliminar = null;
 
-    const monto = parseFloat(document.getElementById("montoGasto").value);
-    const fecha = document.getElementById("fechaGasto").value;
-    const categoria = document.getElementById("categoriaGasto").value;
-    const tipo_movimiento = document.getElementById("tipoMovimiento").value;
-    const descripcion = document.getElementById("descGasto").value;
-    const fileInput = document.getElementById("comprobanteGasto");
-
-    let urlComprobante = null;
-    if (fileInput && fileInput.files.length > 0) {
-        try {
-            const formData = new FormData();
-            formData.append("image", fileInput.files[0]);
-            
-            const response = await fetch("https://api.imgbb.com/1/upload?key=904245648425d2b70f2b34a60155b461", {
-                method: "POST",
-                body: formData
-            });
-            const result = await response.json();
-            if (result && result.success) {
-                urlComprobante = result.data.url;
-            }
-        } catch (error) {
-            console.warn("Falla de red en API de imágenes. Aplicando resiliencia (url = NULL):", error);
-            urlComprobante = null;
-        }
-    }
-
-    const stmt = db.prepare(`
-        INSERT INTO movimientos (monto, fecha, categoria, tipo_movimiento, descripcion, url_comprobante, activo)
-        VALUES (?, ?, ?, ?, ?, ?, 1)
-    `);
-    stmt.run([monto, fecha, categoria, tipo_movimiento, descripcion, urlComprobante]);
-    stmt.free();
-
-    await guardarBaseEnOPFS();
-    alert("¡Movimiento registrado con éxito!");
-    document.getElementById("formGasto").reset();
-    cargarHistorialYGraficos();
+function verificarSesion() {
+  const sesionJSON = localStorage.getItem("sesion_sgg");
+  if (!sesionJSON) {
+    window.location.href = "index.html";
+    return null;
+  }
+  const user = JSON.parse(sesionJSON);
+  const userNombre = document.getElementById("userNombre");
+  if (userNombre) userNombre.textContent = `${user.nombre} ${user.apellido}`;
+  return user;
 }
 
-async function cargarHistorialYGraficos() {
-    const movimientos = await obtenerMovimientosActivos();
-    const tbody = document.getElementById("cuerpoTablaGastos");
-    if (!tbody) return;
+function obtenerGastos() {
+  return JSON.parse(localStorage.getItem('gastos_sgg')) || [];
+}
 
-    tbody.innerHTML = "";
-    if (movimientos.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:10px;">No hay movimientos activos registrados.</td></tr>`;
+function guardarGastosArray(gastos) {
+  localStorage.setItem('gastos_sgg', JSON.stringify(gastos));
+}
+
+function renderizarCRUD() {
+  if (!usuarioSesionActiva) return;
+
+  const tablaBody = document.getElementById("tablaGastosBody");
+  const totalGastadoEl = document.getElementById("totalGastado");
+  if (!tablaBody || !totalGastadoEl) return;
+
+  const todosGastos = obtenerGastos();
+  const lang = localStorage.getItem("lang_sgg") || "es";
+  const t = window.sggTranslations[lang] || window.sggTranslations.es;
+  
+  const gastosUsuarioActivos = todosGastos.filter(g => 
+    g.email_usuario.trim().toLowerCase() === usuarioSesionActiva.usuario.trim().toLowerCase() && 
+    g.estado_activo === true
+  );
+
+  tablaBody.innerHTML = '';
+  let acumuladorTotal = 0;
+
+  if (gastosUsuarioActivos.length === 0) {
+    tablaBody.innerHTML = `<tr><td colspan="5" style="text-align:center; color: var(--text-sec);">${t.sinMovimientos}</td></tr>`;
+  } else {
+    gastosUsuarioActivos.forEach(g => {
+      acumuladorTotal += parseFloat(g.monto);
+      
+      let categoriaTraducida = g.categoria;
+      const catKeyMap = {
+        "Alimentación": t.catAlimentacion,
+        "Transporte": t.catTransporte,
+        "Servicios": t.catServicios,
+        "Ocio": t.catOcio,
+        "Salud": t.catSalud,
+        "Otros": t.catOtros
+      };
+      if (catKeyMap[g.categoria]) {
+        categoriaTraducida = catKeyMap[g.categoria];
+      }
+
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>${g.fecha}</td>
+        <td><strong>${categoriaTraducida}</strong></td>
+        <td>${g.descripcion}</td>
+        <td>$${parseFloat(g.monto).toFixed(2)}</td>
+        <td>
+          <button class="btn-editar" onclick="prepararEdicionGasto('${g.id}')">${t.editBtn}</button>
+          <button class="btn-eliminar" onclick="solicitarEliminacionGasto('${g.id}')">${t.deleteBtn}</button>
+        </td>
+      `;
+      tablaBody.appendChild(tr);
+    });
+  }
+
+  totalGastadoEl.textContent = `$${acumuladorTotal.toFixed(2)}`;
+}
+
+const gastoForm = document.getElementById("gastoForm");
+const inputGastoId = document.getElementById("gastoId");
+const inputMonto = document.getElementById("monto");
+const inputFecha = document.getElementById("fecha");
+const inputCategoria = document.getElementById("categoria");
+const inputDescripcion = document.getElementById("descripcion");
+const btnCancelarEdicion = document.getElementById("btnCancelarEdicion");
+const mensajeGasto = document.getElementById("mensajeGasto");
+
+if (gastoForm) {
+  if (inputFecha) inputFecha.valueAsDate = new Date();
+
+  gastoForm.addEventListener("submit", function(e) {
+    e.preventDefault();
+
+    const lang = localStorage.getItem("lang_sgg") || "es";
+    const t = window.sggTranslations[lang] || window.sggTranslations.es;
+
+    const montoVal = parseFloat(inputMonto.value);
+    const fechaVal = inputFecha.value;
+    const categoriaVal = inputCategoria.value;
+    const descripcionVal = inputDescripcion.value.trim();
+
+    if (isNaN(montoVal) || montoVal <= 0) {
+      mensajeGasto.textContent = t.errMonto;
+      mensajeGasto.className = "error";
+      return;
+    }
+
+    if (!fechaVal || !categoriaVal || !descripcionVal) {
+      mensajeGasto.textContent = t.errCampos;
+      mensajeGasto.className = "error";
+      return;
+    }
+
+    let gastos = obtenerGastos();
+    const idEditando = inputGastoId.value;
+
+    if (idEditando) {
+      const index = gastos.findIndex(g => g.id === idEditando);
+      if (index !== -1) {
+        gastos[index].monto = montoVal;
+        gastos[index].fecha = fechaVal;
+        gastos[index].categoria = categoriaVal;
+        gastos[index].descripcion = descripcionVal;
+        mensajeGasto.textContent = t.msgExitoEdicion;
+        mensajeGasto.className = "exito";
+      }
     } else {
-        movimientos.forEach(m => {
-            const tr = document.createElement("tr");
-            tr.innerHTML = `
-                <td style="padding:8px; border:1px solid #ddd;">${m.fecha}</td>
-                <td style="padding:8px; border:1px solid #ddd;">${m.categoria}</td>
-                <td style="padding:8px; border:1px solid #ddd;">${m.tipo_movimiento}</td>
-                <td style="padding:8px; border:1px solid #ddd;">${m.descripcion || '-'}</td>
-                <td style="padding:8px; border:1px solid #ddd;">$${m.monto.toFixed(2)}</td>
-                <td style="padding:8px; border:1px solid #ddd;">${m.url_comprobante ? `<a href="${m.url_comprobante}" target="_blank">Ver</a>` : 'Sin adjunto'}</td>
-                <td style="padding:8px; border:1px solid #ddd;"><button onclick="borrarMovimientoLogico(${m.id})" style="background:#e74c3c; color:white; border:none; padding:5px 10px; border-radius:3px; cursor:pointer;">Eliminar</button></td>
-            `;
-            tbody.appendChild(tr);
-        });
+      const nuevoGasto = {
+        id: "gasto_" + Date.now(),
+        email_usuario: usuarioSesionActiva.usuario,
+        monto: montoVal,
+        fecha: fechaVal,
+        categoria: categoriaVal,
+        descripcion: descripcionVal,
+        estado_activo: true
+      };
+      gastos.push(nuevoGasto);
+      mensajeGasto.textContent = t.msgExitoGasto;
+      mensajeGasto.className = "exito";
     }
 
-    renderizarGraficosChartJS();
+    guardarGastosArray(gastos);
+    limpiarFormularioGasto();
+    renderizarCRUD();
+
+    setTimeout(() => { if (mensajeGasto) mensajeGasto.textContent = ""; }, 3000);
+  });
 }
 
-async function renderizarGraficosChartJS() {
-    await inicializarBaseDeDatos();
+function prepararEdicionGasto(id) {
+  const gastos = obtenerGastos();
+  const gasto = gastos.find(g => g.id === id);
+  if (!gasto) return;
 
-    const queryDona = db.exec(`
-        SELECT categoria, SUM(monto) as total 
-        FROM movimientos 
-        WHERE tipo_movimiento = 'egreso' AND activo = 1 
-        GROUP BY categoria
-    `);
+  const lang = localStorage.getItem("lang_sgg") || "es";
+  const t = window.sggTranslations[lang] || window.sggTranslations.es;
 
-    let cats = [];
-    let vals = [];
-    if (queryDona.length > 0) {
-        cats = queryDona[0].values.map(r => r[0]);
-        vals = queryDona[0].values.map(r => r[1]);
-    }
+  inputGastoId.value = gasto.id;
+  inputMonto.value = gasto.monto;
+  inputFecha.value = gasto.fecha;
+  inputCategoria.value = gasto.categoria;
+  inputDescripcion.value = gasto.descripcion;
 
-    const ctxPie = document.getElementById('chartCategoria');
-    if (ctxPie) {
-        if (window.myPieChart) window.myPieChart.destroy();
-        window.myPieChart = new Chart(ctxPie.getContext('2d'), {
-            type: 'doughnut',
-            data: {
-                labels: cats,
-                datasets: [{
-                    data: vals,
-                    backgroundColor: ['#FF6384', '#36A2EB', '#FFCE56', '#4BC0C0', '#9966FF', '#FF9F40']
-                }]
-            }
-        });
-    }
-
-    const queryBar = db.exec(`
-        SELECT tipo_movimiento, SUM(monto) as total 
-        FROM movimientos 
-        WHERE activo = 1 
-        GROUP BY tipo_movimiento
-    `);
-
-    let totalIng = 0;
-    let totalEgr = 0;
-    if (queryBar.length > 0) {
-        queryBar[0].values.forEach(r => {
-            if (r[0] === 'ingreso') totalIng = r[1];
-            if (r[0] === 'egreso') totalEgr = r[1];
-        });
-    }
-
-    const ctxBar = document.getElementById('chartBalance');
-    if (ctxBar) {
-        if (window.myBarChart) window.myBarChart.destroy();
-        window.myBarChart = new Chart(ctxBar.getContext('2d'), {
-            type: 'bar',
-            data: {
-                labels: ['Ingresos', 'Egresos'],
-                datasets: [{
-                    label: 'Total ($)',
-                    data: [totalIng, totalEgr],
-                    backgroundColor: ['#2ecc71', '#e74c3c']
-                }]
-            }
-        });
-    }
+  document.getElementById("formTitulo").textContent = t.editBtn.toUpperCase() + " GASTO";
+  if (btnCancelarEdicion) btnCancelarEdicion.style.display = "inline-block";
 }
 
-window.addEventListener('DOMContentLoaded', async () => {
-    await inicializarBaseDeDatos();
-    if (document.getElementById("cuerpoTablaGastos")) {
-        cargarHistorialYGraficos();
+function limpiarFormularioGasto() {
+  const lang = localStorage.getItem("lang_sgg") || "es";
+  const t = window.sggTranslations[lang] || window.sggTranslations.es;
+
+  inputGastoId.value = "";
+  inputMonto.value = "";
+  if (inputFecha) inputFecha.valueAsDate = new Date();
+  inputCategoria.value = "";
+  inputDescripcion.value = "";
+  document.getElementById("formTitulo").textContent = t.lblCargarGasto;
+  if (btnCancelarEdicion) btnCancelarEdicion.style.display = "none";
+}
+
+if (btnCancelarEdicion) {
+  btnCancelarEdicion.addEventListener("click", limpiarFormularioGasto);
+}
+
+const confirmModal = document.getElementById("confirmModal");
+const btnConfirmBorrar = document.getElementById("btnConfirmBorrar");
+const btnCancelarBorrar = document.getElementById("btnCancelarBorrar");
+
+function solicitarEliminacionGasto(id) {
+  idGastoAEliminar = id;
+  if (confirmModal) confirmModal.classList.add("active");
+}
+
+if (btnCancelarBorrar) {
+  btnCancelarBorrar.addEventListener("click", () => {
+    idGastoAEliminar = null;
+    if (confirmModal) confirmModal.classList.remove("active");
+  });
+}
+
+if (btnConfirmBorrar) {
+  btnConfirmBorrar.addEventListener("click", () => {
+    if (idGastoAEliminar) {
+      let gastos = obtenerGastos();
+      const index = gastos.findIndex(g => g.id === idGastoAEliminar);
+      if (index !== -1) {
+        gastos[index].estado_activo = false;
+        guardarGastosArray(gastos);
+        renderizarCRUD();
+      }
     }
+    idGastoAEliminar = null;
+    if (confirmModal) confirmModal.classList.remove("active");
+  });
+}
+
+const btnCerrarSesion = document.getElementById("btnCerrarSesion");
+if (btnCerrarSesion) {
+  btnCerrarSesion.addEventListener("click", () => {
+    localStorage.removeItem("sesion_sgg");
+    window.location.href = "index.html";
+  });
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  usuarioSesionActiva = verificarSesion();
+  if (usuarioSesionActiva) {
+    renderizarCRUD();
+  }
 });
