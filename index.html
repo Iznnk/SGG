@@ -19,7 +19,7 @@
         <span class="version">v2.0</span>
       </div>
       <div class="controles">
-        <select id="langSelect" class="lang-select" aria-label="Seleccionar idioma" onchange="cambiarIdioma(this.value)">
+        <select id="langSelect" class="lang-select" aria-label="Seleccionar idioma">
           <option value="es">🇪🇸 Español</option>
           <option value="en">🇺🇸 English</option>
           <option value="pt">🇧🇷 Português</option>
@@ -41,7 +41,7 @@
     </div>
 
     <section id="vistaLogin">
-      <form id="loginForm" onsubmit="handleLogin(event)" novalidate>
+      <form id="loginForm" novalidate>
         <div class="input-group">
           <label for="usuario" data-i18n="lblUsuario">Email Corporativo</label>
           <input type="email" id="usuario" placeholder="usuario@empresa.com" required autocomplete="username">
