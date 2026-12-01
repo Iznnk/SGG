@@ -12,8 +12,8 @@
   <div class="contenedor-dashboard">
     <header class="dash-header">
       <h2 data-i18n="lblBienvenido">Bienvenido al Sistema</h2>
-      <div class="dash-controles">
-        <select id="langSelect" class="lang-select" onchange="cambiarIdioma(this.value)">
+      <div class="controles">
+        <select id="langSelect" class="lang-select">
           <option value="es">🇪🇸 Español</option>
           <option value="en">🇺🇸 English</option>
           <option value="pt">🇧🇷 Português</option>
@@ -25,11 +25,12 @@
           <option value="ja">🇯🇵 日本語</option>
           <option value="ar">🇸🇦 العربية</option>
         </select>
+        <button id="temaBtn" class="tema-btn">🌙</button>
         <button onclick="cerrarSesion()" data-i18n="btnCerrarSesion">Cerrar Sesión</button>
       </div>
     </header>
 
-    <!-- Panel de Reportes Chart.js con consultas SQL GROUP BY -->
+    <!-- Panel de Reportes Chart.js -->
     <section class="seccion-reportes" style="display:flex; gap:20px; justify-content:space-around; margin-bottom:30px;">
       <div class="chart-container" style="width:45%; background:#fafafa; padding:15px; border-radius:6px;">
         <canvas id="chartCategoria"></canvas>
@@ -39,7 +40,7 @@
       </div>
     </section>
 
-    <!-- Formulario de Registro con subida de comprobante por API REST -->
+    <!-- Formulario de Registro SQLite + API Comprobante -->
     <section class="seccion-formulario" style="margin-bottom: 30px;">
       <h3 data-i18n="lblCargarGasto">REGISTRAR NUEVO MOVIMIENTO</h3>
       <form id="formGasto" onsubmit="guardarGastoSQL(event)" style="display:flex; flex-direction:column; gap:12px;">
@@ -81,7 +82,7 @@
       </form>
     </section>
 
-    <!-- Historial de Movimientos con Borrado Lógico (activo = 0) -->
+    <!-- Historial con Borrado Lógico -->
     <section class="seccion-historial">
       <h3 data-i18n="lblHistorial">HISTORIAL DE MOVIMIENTOS</h3>
       <table style="width:100%; border-collapse:collapse; margin-top:10px;">
@@ -97,7 +98,7 @@
           </tr>
         </thead>
         <tbody id="cuerpoTablaGastos">
-          <!-- Renderizado dinámico desde SQLite -->
+          <!-- Dinámico -->
         </tbody>
       </table>
     </section>
