@@ -38,7 +38,7 @@ function crearEsquemaTablas() {
             monto REAL NOT NULL,
             fecha TEXT NOT NULL,
             categoria TEXT NOT NULL,
-            tipo_movimiento TEXT NOT NULL,
+            tipo_movimiento TEXT NOT NULL DEFAULT 'egreso',
             descripcion TEXT,
             url_comprobante TEXT,
             activo INTEGER DEFAULT 1
@@ -68,15 +68,4 @@ async function obtenerMovimientosActivos() {
         columns.forEach((col, index) => obj[col] = row[index]);
         return obj;
     });
-}
-
-// Borrado Lógico estricto (Prohibido DELETE físico en la BD)
-async function borrarMovimientoLogico(id) {
-    if (!confirm("¿Confirma la desactivación de este registro?")) return;
-    await inicializarBaseDeDatos();
-    db.run("UPDATE movimientos SET activo = 0 WHERE id = ?", [id]);
-    await guardarBaseEnOPFS();
-    if (typeof cargarHistorialYGraficos === "function") {
-        cargarHistorialYGraficos();
-    }
 }
